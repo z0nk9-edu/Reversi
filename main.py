@@ -24,7 +24,7 @@ class TicTacToe:
         self.current_player = "O" if self.current_player == "X" else "X"
 
     def undo_move(self, row: int, col: int) -> None:
-        # TODO 1: Reset board[row][col] to ' ' AND toggle self.current_player back!
+
         self.board[row][col] = " "
         self.current_player = "O" if self.current_player == "X" else "X"
 
@@ -209,7 +209,6 @@ class PygameTicTacToe:
                     self.game = TicTacToe()
                     self.last_status = "Game Reset! Press R anytime."
 
-                # TODO 4: Handle Human Mouse Clicks
                 if (
                     event.type == pygame.MOUSEBUTTONDOWN
                     and active_agent is None
@@ -219,7 +218,6 @@ class PygameTicTacToe:
                     if move in self.game.get_legal_moves():
                         self.game.make_move(*move)
 
-            # TODO 5: Handle AI Turn Execution & Profiling
             if active_agent is not None and not self.game.is_terminal():
                 self.draw_board()
                 pygame.display.flip()
