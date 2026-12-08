@@ -48,9 +48,29 @@ class TicTacToe:
 
 
 class Reversi:
+    DIRECTIONS = [(-1, -1), (-1, 0), (-1, 1), (0, -1), (0, 1), (1, -1), (1, 0), (1, 1)]
+
     def __init__(self):
         self.board = [[" " for _ in range(8)] for _ in range(8)]
         self.current_player = "W"
+        self.moves = 0
+
+    def _in_bounds(self, cell):
+        return 0 <= cell[0] <= 8 and 0 <= cell[1] <= 8
+
+    def _get_flips_in_direction(self, cell, direction, player):
+        flips = []
+        current = tuple(a + b for a, b in zip(cell, direction))
+        while self._in_bounds(current) and self.board[current[0]][current[1]] not in (
+            " ",
+            player,
+        ):
+            flips.append(current)
+            current = tuple(a + b for a, b in zip(current, direction))
+        return flips if self.board[current[0]][current[1]] == player else []
+
+    def get_legal_moves(self):
+        pass
 
 
 # ==========================================
