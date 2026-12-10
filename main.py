@@ -47,13 +47,16 @@ class TicTacToe:
         return self.check_winner() is not None or len(self.get_legal_moves()) == 0
 
 
+DIRECTIONS = [(-1, -1), (-1, 0), (-1, 1), (0, -1), (0, 1), (1, -1), (1, 0), (1, 1)]
+
+
 class Reversi:
-    DIRECTIONS = [(-1, -1), (-1, 0), (-1, 1), (0, -1), (0, 1), (1, -1), (1, 0), (1, 1)]
 
     def __init__(self):
         self.board = [[" " for _ in range(8)] for _ in range(8)]
         self.current_player = "W"
         self.moves = 0
+        self.last_move = []
 
     def _in_bounds(self, cell):
         return 0 <= cell[0] <= 8 and 0 <= cell[1] <= 8
@@ -70,7 +73,19 @@ class Reversi:
         return flips if self.board[current[0]][current[1]] == player else []
 
     def get_legal_moves(self):
-        pass
+        moves = []
+        for i in range(8):
+            for j in range(8):
+                for dir in DIRECTIONS:
+                    if (
+                        len(
+                            self._get_flips_in_direction(
+                                (i, j), dir, self.current_player
+                            )
+                        )
+                        != 0
+                    ):
+                        moves.append((i, j))
 
 
 # ==========================================
