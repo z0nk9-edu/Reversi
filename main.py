@@ -151,12 +151,94 @@ class MinimaxBot:
 # 3. VIEW & CONTROLLER: Pygame GUI
 # ==========================================
 WIDTH, HEIGHT = 600, 600
-CELL_SIZE = 200
+CELL_SIZE = 75
 BG_COLOR = (28, 170, 156)
 LINE_COLOR = (23, 145, 135)
 X_COLOR = (84, 84, 84)
 O_COLOR = (242, 235, 211)
 
+class PygameReversi:
+    def __init__(self, player_w=None, player_b=None):
+        """
+        Pass None for a Human player, or pass a Bot instance (RandomBot / MinimaxBot).
+        Example 1 (Human vs AI): PygameReversi(player_w=None, player_b=MinimaxBot())
+        Example 2 (Bot vs Bot):  PygameReversi(player_w=MinimaxBot(), player_b=RandomBot())
+        """
+        pygame.init()
+        self.screen = pygame.display.set_mode((WIDTH, HEIGHT))
+        self.clock = pygame.time.Clock()
+        self.game = Reversi()
+        self.players = {"W": player_w, "B": player_b}
+        self.last_status = "Your Turn (W) - Press R to Reset"
+
+    def draw_board(self):
+        # Implementation for drawing the Reversi board goes here
+        self.screen.fill(BG_COLOR)
+        for i in range (1,8):
+            pygame.draw.line(
+                self.screen, LINE_COLOR, (0, i * CELL_SIZE), (WIDTH, i * CELL_SIZE), 10
+            )
+            pygame.draw.line(
+                self.screen, LINE_COLOR, (i * CELL_SIZE, 0), (i * CELL_SIZE, HEIGHT), 10
+            )
+
+        for i in range (8):
+            for j in range (8):
+                mark = self.game.board[i][j]
+                center_x = j * CELL_SIZE + CELL_SIZE // 2
+                center_y = i * CELL_SIZE + CELL_SIZE // 2
+
+                if mark == "W":
+                    pygame.draw.circle(
+                        self.screen, O_COLOR, (center_x, center_y), 65, 12
+                    )
+                elif mark == "B":
+                    pygame.draw.circle(
+                        self.screen, O_COLOR, (center_x, center_y), 65, 12
+                    )
+                    
+    def run(self):
+        # Implementation for running the Reversi game loop goes here
+        while True:
+            active_agent = self.players[self.game.current_player]
+            for event in pygame.event.get():
+                if event.type == pygame.QUIT:
+                    pygame.quit()
+                    sys.exit()
+
+                if event.type == pygame.KEYDOWN and event.key == pygame.K_r:
+                    self.game = Reversi()
+                    self.last_status = "Game Reset! Press R anytime."
+
+                if (
+                    event.type == pygame.MOUSEBUTTONDOWN
+                    and active_agent is None
+                    and not self.game.is_terminal()
+                ):
+                    move = (event.pos[1] // CELL_SIZE, event.pos[0] // CELL_SIZE)
+                    if move in self.game.get_legal_moves():
+                        self.game.make_move(*move)
+                
+                if active_agent is not None and not self.game.is_terminal():
+                    self.draw_board()
+                    pygame.display.flip()
+                    start_time = time.perf_counter()
+                    move = active_agent.choose_move(self.game)
+                    elapsed_ms = (time.perf_counter() - start_time) * 1000
+                    self.game.make_move(*move)
+                    self.last_status = f"The AI visited {active_agent.nodes_visited} nodes in {elapsed_ms} ms"
+                    pygame.time.wait(500)
+                
+                if self.game.is_terminal():
+                    winner = self.game.check_winner()
+                    result = f"Winner: {winner}!" if winner else "Draw!"
+                    pygame.display.set_caption(f"GAME OVER - {result} | Press R to Restart")
+                else:
+                    pygame.display.set_caption(self.last_status)
+                
+                self.draw_board()
+                pygame.display.flip()
+                self.clock.tick(60)
 
 class PygameTicTacToe:
     def __init__(self, player_x=None, player_o=None):
@@ -261,6 +343,6 @@ if __name__ == "__main__":
     # app = PygameTicTacToe(player_o=None, player_x=MinimaxBot())
 
     # Mode B: Watch AI (X) vs. RandomBot (O)
-    app = PygameTicTacToe(player_x=MinimaxBot(), player_o=MinimaxBot())
+    app = PygameReversi(player_w=MinimaxBot(), player_b=MinimaxBot())
 
     app.run()
