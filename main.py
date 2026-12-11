@@ -46,75 +46,148 @@ class TicTacToe:
     def is_terminal(self) -> bool:
         return self.check_winner() is not None or len(self.get_legal_moves()) == 0
 
+    def evaluate(self, player: str) -> int:
+        winner = self.check_winner()
+        if winner is None:
+            return 0
+        return 100 if winner == player else -100
+
 
 DIRECTIONS = [(-1, -1), (-1, 0), (-1, 1), (0, -1), (0, 1), (1, -1), (1, 0), (1, 1)]
 
+# Positional weights: corners are great, squares next to corners are risky.
+WEIGHTS = [
+    [100, -20, 10, 5, 5, 10, -20, 100],
+    [-20, -50, 2, 2, 2, 2, -50, -20],
+    [10, 2, 1, 1, 1, 1, 2, 10],
+    [5, 2, 1, 1, 1, 1, 2, 5],
+    [5, 2, 1, 1, 1, 1, 2, 5],
+    [10, 2, 1, 1, 1, 1, 2, 10],
+    [-20, -50, 2, 2, 2, 2, -50, -20],
+    [100, -20, 10, 5, 5, 10, -20, 100],
+]
+
 
 class Reversi:
+    SIZE = 8
+
     def __init__(self):
         self.board = [[" " for _ in range(8)] for _ in range(8)]
-        self.current_player = random.choice(["W", "B"])
-        for i in range(3, 5):
-            for j in range(3, 5):
-                if i + j % 2 == 0:
-                    cell_value = self.current_player
-                else:
-                    cell_value = "B" if self.current_player == "W" else "W"
-                self.board[i][j] = cell_value
-        self.moves = 0
-        self.last_cell = None
-        self.last_flips = []
+        self.board[3][3] = self.board[4][4] = "W"
+        self.board[3][4] = self.board[4][3] = "B"
+        self.current_player = "W"
+        # Stack of (row, col, flipped_cells, player_who_moved) for undo
+        self.history = []
 
-    def _in_bounds(self, cell):
-        return 0 <= cell[0] <= 8 and 0 <= cell[1] <= 8
+    @staticmethod
+    def opponent(player):
+        return "B" if player == "W" else "W"
 
-    def _get_flips_in_direction(self, cell, direction):
+    @staticmethod
+    def _in_bounds(r, c):
+        return 0 <= r < 8 and 0 <= c < 8
+
+    def _get_flips_in_direction(self, cell, direction, player):
+        r, c = cell
+        dr, dc = direction
+        opp = self.opponent(player)
         flips = []
-        current = tuple(a + b for a, b in zip(cell, direction))
-        while self._in_bounds(current) and self.board[current[0]][current[1]] not in (
-            " ",
-            self.current_player,
-        ):
-            flips.append(current)
-            current = tuple(a + b for a, b in zip(current, direction))
-        return (
-            flips if self.board[current[0]][current[1]] == self.current_player else []
-        )
+        r, c = r + dr, c + dc
+        while self._in_bounds(r, c) and self.board[r][c] == opp:
+            flips.append((r, c))
+            r, c = r + dr, c + dc
+        if flips and self._in_bounds(r, c) and self.board[r][c] == player:
+            return flips
+        return []
 
-    def get_legal_moves(self):
-        moves = []
-        for i in range(8):
-            for j in range(8):
-                for dir in DIRECTIONS:
-                    if len(self._get_flips_in_direction((i, j), dir)) != 0:
-                        moves.append((i, j))
-        return moves
-
-    def _get_flips(self, cell):
+    def _get_flips(self, cell, player):
+        if self.board[cell[0]][cell[1]] != " ":
+            return []
         flips = []
-        for dir in DIRECTIONS:
-            flips.extend(self._get_flips_in_direction(cell, dir))
+        for d in DIRECTIONS:
+            flips.extend(self._get_flips_in_direction(cell, d, player))
         return flips
 
-    def make_move(self, cell):
-        if cell not in self.get_legal_moves():
-            raise ValueError(f"Illegal move at {cell}")
-        flips = self._get_flips(cell)
-        for cell in flips:
-            self.board[cell[0]][cell[1]] = self.current_player
-        self.current_player = "B" if self.current_player == "W" else "W"
-        self.moves += 1
-        self.last_cell = cell
-        self.last_flips = flips
+    def _is_legal(self, cell, player):
+        if self.board[cell[0]][cell[1]] != " ":
+            return False
+        return any(self._get_flips_in_direction(cell, d, player) for d in DIRECTIONS)
 
-    def undo_move(self):
-        for cell in self.last_flips:
-            self.board[cell[0]][cell[1]] = "B" if self.current_player == "W" else "W"
-        self.board[self.last_cell[0]][self.last_cell[1]] = " "
-        self.current_player = "B" if self.current_player == "W" else "W"
-        self.moves -= 1
-        self.last_cell = None
-        self.last_flips = []
+    def get_legal_moves(self, player=None):
+        player = player or self.current_player
+        moves = [
+            (r, c) for r in range(8) for c in range(8) if self._is_legal((r, c), player)
+        ]
+        # Best squares first: helps alpha-beta prune more
+        moves.sort(key=lambda m: -WEIGHTS[m[0]][m[1]])
+        return moves
+
+    def _has_move(self, player):
+        return any(self._is_legal((r, c), player) for r in range(8) for c in range(8))
+
+    def make_move(self, row, col):
+        player = self.current_player
+        flips = self._get_flips((row, col), player)
+        if not flips:
+            raise ValueError(f"Illegal move at ({row}, {col})")
+        self.board[row][col] = player
+        for r, c in flips:
+            self.board[r][c] = player
+        self.history.append((row, col, flips, player))
+
+        # Opponent moves next unless they must pass.
+        opp = self.opponent(player)
+        if self._has_move(opp) or not self._has_move(player):
+            self.current_player = opp
+        # else: opponent passes, same player moves again
+
+    def undo_move(self, *_):
+        row, col, flips, player = self.history.pop()
+        self.board[row][col] = " "
+        opp = self.opponent(player)
+        for r, c in flips:
+            self.board[r][c] = opp
+        self.current_player = player
+
+    def count(self):
+        flat = [cell for row in self.board for cell in row]
+        return {"W": flat.count("W"), "B": flat.count("B")}
+
+    def is_terminal(self):
+        return not self._has_move("W") and not self._has_move("B")
+
+    def check_winner(self):
+        counts = self.count()
+        if counts["W"] > counts["B"]:
+            return "W"
+        if counts["B"] > counts["W"]:
+            return "B"
+        return None
+
+    def evaluate(self, player):
+        """Score the position from `player`'s point of view."""
+        opp = self.opponent(player)
+        my_moves = len(self.get_legal_moves(player))
+        opp_moves = len(self.get_legal_moves(opp))
+        counts = self.count()
+
+        if my_moves == 0 and opp_moves == 0:  # game over
+            diff = counts[player] - counts[opp]
+            if diff > 0:
+                return 10000 + diff
+            if diff < 0:
+                return -10000 + diff
+            return 0
+
+        positional = 0
+        for r in range(8):
+            for c in range(8):
+                if self.board[r][c] == player:
+                    positional += WEIGHTS[r][c]
+                elif self.board[r][c] == opp:
+                    positional -= WEIGHTS[r][c]
+        mobility = 5 * (my_moves - opp_moves)
+        return positional + mobility
 
 
 # ==========================================
@@ -125,66 +198,188 @@ class RandomBot:
         self.name = name
         self.nodes_visited = 1
 
-    def choose_move(self, game: TicTacToe) -> tuple[int, int]:
+    def choose_move(self, game):
         return random.choice(game.get_legal_moves())
 
 
 class MinimaxBot:
-    def __init__(self, name: str = "MinimaxBot"):
+    """Depth-limited minimax with alpha-beta pruning.
+
+    Works with any game exposing get_legal_moves, make_move, undo_move,
+    is_terminal, current_player and evaluate(player).
+    """
+
+    def __init__(self, name: str = "MinimaxBot", depth: int = 4):
         self.name = name
+        self.depth = depth
         self.nodes_visited = 0
 
-    def choose_move(self, game: TicTacToe) -> tuple[int, int]:
+    def choose_move(self, game):
         self.nodes_visited = 0
         ai_mark = game.current_player
         best_score = -math.inf
-        best_move = None
+        best_moves = []
+        alpha, beta = -math.inf, math.inf
 
         for move in game.get_legal_moves():
             game.make_move(*move)
-            score = self._minimax(game, depth=1, is_maximizing=False, ai_mark=ai_mark)
+            score = self._minimax(game, self.depth - 1, alpha, beta, ai_mark)
             game.undo_move(*move)
 
             if score > best_score:
                 best_score = score
-                best_move = move
+                best_moves = [move]
+            elif score == best_score:
+                best_moves.append(move)
+            alpha = max(alpha, best_score)
 
-        return best_move
+        # Break ties randomly so games aren't identical every time
+        return random.choice(best_moves)
 
-    def _minimax(
-        self, game: TicTacToe, depth: int, is_maximizing: bool, ai_mark: str
-    ) -> int:
+    def _minimax(self, game, depth, alpha, beta, ai_mark):
         self.nodes_visited += 1
-        winner = game.check_winner()
+        if depth <= 0 or game.is_terminal():
+            return game.evaluate(ai_mark)
 
-        if winner is not None:
-            return 10 - depth if winner == ai_mark else (depth - 10)
-        if len(game.get_legal_moves()) == 0:
-            return 0
-        if depth > 3:
-            return game.heurstic()
-
-        best_score = float("-inf") if is_maximizing else float("inf")
-        for move in game.get_legal_moves():
-            game.make_move(*move)
-            score = self._minimax(game, depth + 1, not is_maximizing, ai_mark)
-            game.undo_move(*move)
-            if is_maximizing:
-                best_score = max(best_score, score)
-            else:
-                best_score = min(best_score, score)
-        return best_score
+        # Turns don't strictly alternate in Reversi (passes), so ask the game.
+        if game.current_player == ai_mark:
+            best = -math.inf
+            for move in game.get_legal_moves():
+                game.make_move(*move)
+                best = max(best, self._minimax(game, depth - 1, alpha, beta, ai_mark))
+                game.undo_move(*move)
+                alpha = max(alpha, best)
+                if alpha >= beta:
+                    break
+            return best
+        else:
+            best = math.inf
+            for move in game.get_legal_moves():
+                game.make_move(*move)
+                best = min(best, self._minimax(game, depth - 1, alpha, beta, ai_mark))
+                game.undo_move(*move)
+                beta = min(beta, best)
+                if alpha >= beta:
+                    break
+            return best
 
 
 # ==========================================
 # 3. VIEW & CONTROLLER: Pygame GUI
 # ==========================================
 WIDTH, HEIGHT = 600, 600
-CELL_SIZE = 200
+CELL_SIZE = 75
 BG_COLOR = (28, 170, 156)
 LINE_COLOR = (23, 145, 135)
 X_COLOR = (84, 84, 84)
 O_COLOR = (242, 235, 211)
+
+BLACK_DISC = (20, 20, 20)
+WHITE_DISC = (245, 245, 245)
+HINT_COLOR = (23, 120, 110)
+
+
+class PygameReversi:
+    def __init__(self, player_w=None, player_b=None):
+        """
+        Pass None for a Human player, or pass a Bot instance (RandomBot / MinimaxBot).
+        Example 1 (Human vs AI): PygameReversi(player_w=None, player_b=MinimaxBot())
+        Example 2 (Bot vs Bot):  PygameReversi(player_w=MinimaxBot(), player_b=RandomBot())
+        """
+        pygame.init()
+        self.screen = pygame.display.set_mode((WIDTH, HEIGHT))
+        self.clock = pygame.time.Clock()
+        self.game = Reversi()
+        self.players = {"W": player_w, "B": player_b}
+        self.last_status = "Press R to Reset"
+
+    def draw_board(self):
+        self.screen.fill(BG_COLOR)
+        for i in range(1, 8):
+            pygame.draw.line(
+                self.screen, LINE_COLOR, (0, i * CELL_SIZE), (WIDTH, i * CELL_SIZE), 3
+            )
+            pygame.draw.line(
+                self.screen, LINE_COLOR, (i * CELL_SIZE, 0), (i * CELL_SIZE, HEIGHT), 3
+            )
+
+        radius = CELL_SIZE // 2 - 6
+        for r in range(8):
+            for c in range(8):
+                mark = self.game.board[r][c]
+                center = (
+                    c * CELL_SIZE + CELL_SIZE // 2,
+                    r * CELL_SIZE + CELL_SIZE // 2,
+                )
+                if mark == "W":
+                    pygame.draw.circle(self.screen, WHITE_DISC, center, radius)
+                elif mark == "B":
+                    pygame.draw.circle(self.screen, BLACK_DISC, center, radius)
+
+        # Show legal moves when it's a human's turn
+        if (
+            self.players[self.game.current_player] is None
+            and not self.game.is_terminal()
+        ):
+            for r, c in self.game.get_legal_moves():
+                center = (
+                    c * CELL_SIZE + CELL_SIZE // 2,
+                    r * CELL_SIZE + CELL_SIZE // 2,
+                )
+                pygame.draw.circle(self.screen, HINT_COLOR, center, 8)
+
+    def update_caption(self):
+        counts = self.game.count()
+        score = f"W {counts['W']} - B {counts['B']}"
+        if self.game.is_terminal():
+            winner = self.game.check_winner()
+            result = f"Winner: {winner}!" if winner else "Draw!"
+            pygame.display.set_caption(f"GAME OVER - {result} ({score}) | R to Restart")
+        else:
+            turn = self.game.current_player
+            pygame.display.set_caption(f"{score} | {turn} to move | {self.last_status}")
+
+    def run(self):
+        while True:
+            active_agent = self.players[self.game.current_player]
+
+            for event in pygame.event.get():
+                if event.type == pygame.QUIT:
+                    pygame.quit()
+                    sys.exit()
+
+                if event.type == pygame.KEYDOWN and event.key == pygame.K_r:
+                    self.game = Reversi()
+                    self.last_status = "Game Reset! Press R anytime."
+
+                if (
+                    event.type == pygame.MOUSEBUTTONDOWN
+                    and active_agent is None
+                    and not self.game.is_terminal()
+                ):
+                    move = (event.pos[1] // CELL_SIZE, event.pos[0] // CELL_SIZE)
+                    if move in self.game.get_legal_moves():
+                        self.game.make_move(*move)
+
+            active_agent = self.players[self.game.current_player]
+            if active_agent is not None and not self.game.is_terminal():
+                self.draw_board()
+                self.update_caption()
+                pygame.display.flip()
+                pygame.time.wait(300)
+                start_time = time.perf_counter()
+                move = active_agent.choose_move(self.game)
+                elapsed_ms = (time.perf_counter() - start_time) * 1000
+                self.game.make_move(*move)
+                self.last_status = (
+                    f"{active_agent.name}: {active_agent.nodes_visited} nodes "
+                    f"in {elapsed_ms:.0f} ms"
+                )
+
+            self.update_caption()
+            self.draw_board()
+            pygame.display.flip()
+            self.clock.tick(60)
 
 
 class PygameTicTacToe:
@@ -289,7 +484,10 @@ if __name__ == "__main__":
     # Mode A: Human (X) vs. Unbeatable AI (O)
     # app = PygameTicTacToe(player_o=None, player_x=MinimaxBot())
 
-    # Mode B: Watch AI (X) vs. RandomBot (O)
-    app = PygameTicTacToe(player_x=MinimaxBot(), player_o=MinimaxBot())
+    # Reversi: Human (W) vs. Minimax AI (B)
+    app = PygameReversi(player_w=None, player_b=MinimaxBot(depth=4))
+
+    # Reversi: watch Minimax (W) vs. RandomBot (B)
+    # app = PygameReversi(player_w=MinimaxBot(depth=4), player_b=RandomBot())
 
     app.run()
