@@ -51,41 +51,70 @@ DIRECTIONS = [(-1, -1), (-1, 0), (-1, 1), (0, -1), (0, 1), (1, -1), (1, 0), (1, 
 
 
 class Reversi:
-
     def __init__(self):
         self.board = [[" " for _ in range(8)] for _ in range(8)]
-        self.current_player = "W"
+        self.current_player = random.choice(["W", "B"])
+        for i in range(3, 5):
+            for j in range(3, 5):
+                if i + j % 2 == 0:
+                    cell_value = self.current_player
+                else:
+                    cell_value = "B" if self.current_player == "W" else "W"
+                self.board[i][j] = cell_value
         self.moves = 0
-        self.last_move = []
+        self.last_cell = None
+        self.last_flips = []
 
     def _in_bounds(self, cell):
         return 0 <= cell[0] <= 8 and 0 <= cell[1] <= 8
 
-    def _get_flips_in_direction(self, cell, direction, player):
+    def _get_flips_in_direction(self, cell, direction):
         flips = []
         current = tuple(a + b for a, b in zip(cell, direction))
         while self._in_bounds(current) and self.board[current[0]][current[1]] not in (
             " ",
-            player,
+            self.current_player,
         ):
             flips.append(current)
             current = tuple(a + b for a, b in zip(current, direction))
-        return flips if self.board[current[0]][current[1]] == player else []
+        return (
+            flips if self.board[current[0]][current[1]] == self.current_player else []
+        )
 
     def get_legal_moves(self):
         moves = []
         for i in range(8):
             for j in range(8):
                 for dir in DIRECTIONS:
-                    if (
-                        len(
-                            self._get_flips_in_direction(
-                                (i, j), dir, self.current_player
-                            )
-                        )
-                        != 0
-                    ):
+                    if len(self._get_flips_in_direction((i, j), dir)) != 0:
                         moves.append((i, j))
+        return moves
+
+    def _get_flips(self, cell):
+        flips = []
+        for dir in DIRECTIONS:
+            flips.extend(self._get_flips_in_direction(cell, dir))
+        return flips
+
+    def make_move(self, cell):
+        if cell not in self.get_legal_moves():
+            raise ValueError(f"Illegal move at {cell}")
+        flips = self._get_flips(cell)
+        for cell in flips:
+            self.board[cell[0]][cell[1]] = self.current_player
+        self.current_player = "B" if self.current_player == "W" else "W"
+        self.moves += 1
+        self.last_cell = cell
+        self.last_flips = flips
+
+    def undo_move(self):
+        for cell in self.last_flips:
+            self.board[cell[0]][cell[1]] = "B" if self.current_player == "W" else "W"
+        self.board[self.last_cell[0]][self.last_cell[1]] = " "
+        self.current_player = "B" if self.current_player == "W" else "W"
+        self.moves -= 1
+        self.last_cell = None
+        self.last_flips = []
 
 
 # ==========================================
